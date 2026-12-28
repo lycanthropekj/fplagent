@@ -1,0 +1,24 @@
+# systemd SYSTEM unit for the VPS (fpl.example.com, behind Caddy).
+[Unit]
+Description=Professor xG — office Fantasy Premier League assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fplagent
+Group=fplagent
+WorkingDirectory=/opt/fplagent
+EnvironmentFile=-/opt/fplagent/.env
+# --proxy-headers: behind Caddy every request would otherwise come from 127.0.0.1, and /admin/refresh
+# (loopback-only) would be open to the internet. Caddy also refuses that path from outside.
+ExecStart=/opt/fplagent/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8600 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/fplagent
+
+[Install]
+WantedBy=multi-user.target

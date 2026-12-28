@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block nav %}<a href="/me">Squad Home</a><a href="/me/build">Edit squad</a>{% endblock %}
+{% block content %}
+
+<h1>Recommendations</h1>
+<div class="sub">Gameweek {{ gw }} · what the model would pick, and what to watch in your own squad</div>
+
+{% macro squad_table(rows, caption, label) %}
+<table>
+  <tr><th>Pos</th><th>Player</th><th>Club</th><th class="num">Price</th>
+      <th class="num">Proj. pts</th><th class="num">Last GW</th>
+      <th class="num">{{ label }}</th><th class="num">Form</th>
+      <th class="num">Start chance</th></tr>
+  {% for p in rows %}
+  <tr>
+    <td><span class="pos {{ p.pos_name }}">{{ p.pos_name }}</span></td>
+    <td><b>{{ p.name }}</b></td>
+    <td class="muted">{{ p.team }}</td>
+    <td class="num">£{{ "%.1f"|format(p.price) }}m</td>
+    <td class="num"><b>{{ p.xpts }}</b></td>
+    <td class="num muted">{{ p.last_gw }}</td>
+    <td class="num muted">{{ p.season }}</td>
+    <td class="num muted">{{ "%.1f"|format(p.form) }}</td>
+    <td class="num muted">{{ (p.p_start*100)|round|int }}%</td>
+  </tr>
+  {% endfor %}
+  <tr style="border-top:2px solid var(--line);font-weight:700">
+    <td></td><td>Totals <span class="muted" style="font-weight:400">({{ caption }})</span></td><td></td>
+    <td class="num">£{{ "%.1f"|format(rows|sum(attribute='price')) }}m</td>
+    <td class="num">{{ "%.1f"|format(rows|sum(attribute='xpts')) }}</td>
+    <td class="num">{{ rows|sum(attribute='last_gw') }}</td>
+    <td class="num">{{ rows|sum(attribute='season') }}</td>
+    <td class="num">{{ "%.1f"|format(rows|sum(attribute='form') / (rows|length or 1)) }}<span class="muted" style="font-weight:400"> avg</span></td>
+    <td class="num">{{ ((rows|sum(attribute='p_start') / (rows|length or 1))*100)|round|int }}%<span class="muted" style="font-weight:400"> avg</span></td>
+  </tr>
+</table>
+{% endmacro %}
+
+{% macro gap_line(best) %}
+  {% if best.yours %}
+    {% if best.yours.gap > 0.5 %}
+      <p style="margin:12px 0 0">Your squad projects <b>{{ best.yours.projected }}</b> against
+      <b>{{ best.projected }}</b> — a gap of <b style="color:var(--warn)">{{ best.yours.gap }} pts</b>,
+      needing <b>{{ best.yours.changes }}</b> change{{ 's' if best.yours.changes != 1 }}.
+      <span class="muted">You already own {{ best.yours.shared }} of these 15.</span></p>
+    {% else %}
+      <p style="margin:12px 0 0"><b>Your squad is already there or thereabouts</b> —
+      {{ best.yours.projected }} against {{ best.projected }}, a gap of only
+      {{ best.yours.gap }} pts.</p>
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+
+<!-- ── Best squad, this gameweek ─────────────────────────────────────── -->
+<div class="panel">
+  <h2>Best squad for Gameweek {{ gw }}</h2>
+  <div class="muted" style="margin-bottom:12px">
+    Chasing this weekend only — it will happily pick a player with one kind
+    fixture and a dreadful month behind it. £{{ "%.1f"|format(this_gw.cost/10) }}m spent,
+    projecting <b>{{ this_gw.projected }} pts</b>, {{ this_gw.formation }},
+    captain <b>{{ this_gw.captain.name }}</b>.
+  </div>
+  {{ squad_table(this_gw.xi, 'best XI', season_label) }}
+  <h2 style="margin-top:18px">Bench</h2>
+  {{ squad_table(this_gw.bench, 'bench', season_label) }}
+  {{ gap_line(this_gw) }}
+</div>
+
+<!-- ── Best squad, next five ─────────────────────────────────────────── -->
+<div class="panel">
+  <h2>Best squad for the next {{ next_five.horizon }} gameweeks</h2>
+  <div class="muted" style="margin-bottom:12px">
+    GW{{ next_five.gws|first }}–{{ next_five.gws|last }}. Favours a good run of
+    fixtures over one good weekend, so this is the one to build towards.
+    £{{ "%.1f"|format(next_five.cost/10) }}m spent, projecting
+    <b>{{ next_five.projected }} pts</b> across the run.
+  </div>
+  {{ squad_table(next_five.xi, 'best XI', season_label) }}
+  <h2 style="margin-top:18px">Bench</h2>
+  {{ squad_table(next_five.bench, 'bench', season_label) }}
+  {{ gap_line(next_five) }}
+</div>
+
+<!-- ── Where the two disagree ────────────────────────────────────────── -->
+{% if only_now or only_later %}
+<div class="panel">
+  <h2>Where the two disagree</h2>
+  <div class="muted" style="margin-bottom:10px">The interesting decisions usually
+    live here: a player worth owning this week is not always worth owning next month.</div>
+  <div class="grid two">
+    <div>
+      <h2 style="font-size:14px">This gameweek only</h2>
+      {% if only_now %}
+      <table>
+        <tr><th>Player</th><th>Club</th><th class="num">Price</th><th class="num">Proj. pts</th></tr>
+        {% for p in only_now %}
+        <tr><td><b>{{ p.name }}</b></td><td class="muted">{{ p.team }}</td>
+            <td class="num">£{{ "%.1f"|format(p.price) }}m</td><td class="num">{{ p.xpts }}</td></tr>
+        {% endfor %}
+      </table>
+      <div class="note">Good for GW{{ gw }} but not for the run — a short-term punt.</div>
+      {% else %}<p class="muted">None.</p>{% endif %}
+    </div>
+    <div>
+      <h2 style="font-size:14px">For the longer run</h2>
+      {% if only_later %}
+      <table>
+        <tr><th>Player</th><th>Club</th><th class="num">Price</th><th class="num">Proj. pts</th></tr>
+        {% for p in only_later %}
+        <tr><td><b>{{ p.name }}</b></td><td class="muted">{{ p.team }}</td>
+            <td class="num">£{{ "%.1f"|format(p.price) }}m</td><td class="num">{{ p.xpts }}</td></tr>
+        {% endfor %}
+      </table>
+      <div class="note">Worth owning over {{ next_five.horizon }} gameweeks even if
+        GW{{ gw }} is quiet for them.</div>
+      {% else %}<p class="muted">None.</p>{% endif %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Squad watch ───────────────────────────────────────────────────── -->
+<div class="panel">
+  <h2>Squad watch</h2>
+  {% if not has_squad %}
+    <div class="empty">
+      <p>No squad saved, so there is nothing to watch yet.</p>
+      <a class="btn" href="/me/build">Pick your 15</a>
+    </div>
+  {% elif not watch %}
+    <p class="muted"><b>Nothing to flag.</b> No injuries, no rotation risks, no
+      blanks, and no affordable upgrade the model rates meaningfully higher.</p>
+  {% else %}
+    <div class="muted" style="margin-bottom:12px">
+      Your own players, worst first. Each one says what the concern is and — where
+      there is one — the best replacement you can actually afford.
+    </div>
+    <table>
+      <tr><th>How serious</th><th>Player</th><th class="num">Next {{ watch[0].fixture_run.games or 5 }} GWs</th>
+          <th>What is wrong</th><th>Best affordable swap</th></tr>
+      {% for w in watch %}
+      <tr>
+        <td><span class="pill {{ w.worst }}">{{ "Act on this" if w.worst == "high"
+            else ("Worth a check" if w.worst == "medium" else "Keep an eye") }}</span></td>
+        <td><b>{{ w.player.name }}</b> <span class="muted">{{ w.player.team }}
+            £{{ "%.1f"|format(w.player.price) }}m</span></td>
+        <td class="num">{{ w.horizon_pts }}</td>
+        <td>
+          {% for c in w.concerns %}
+          <div style="margin-bottom:3px">{{ c.text }}</div>
+          {% endfor %}
+        </td>
+        <td>
+          {% if w.upgrade %}
+            <b>{{ w.upgrade.name }}</b> <span class="muted">{{ w.upgrade.team }}
+            £{{ "%.1f"|format(w.upgrade.price) }}m</span><br>
+            <span class="pill ok">+{{ w.upgrade_gain }} pts</span>
+          {% else %}<span class="muted">nothing better you can afford</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  {% endif %}
+  <div class="note">
+    Everything on this page is recomputed from current prices, injury news,
+    form and fixtures, so it moves as the season does. Prices refresh every few
+    minutes; the projections rebuild whenever they change.
+    The model reads numbers, not press conferences — check team news before the deadline.
+  </div>
+</div>
+
+{% endblock %}

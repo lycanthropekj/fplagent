@@ -1,0 +1,409 @@
+{% extends "base.html" %}
+{% block nav %}<a href="/me">Squad Home</a><a href="/me/recommendations">Recommendations</a>{% endblock %}
+{% block content %}
+
+<h1>Pick your 15</h1>
+<div class="sub">{{ user.name }} · Gameweek {{ gw }} · tap a player to add them, tap again to remove</div>
+
+<div class="panel" id="summary">
+  <div class="kv">
+    <div><span>Players picked</span><b id="count">0</b> / 15</div>
+    <div><span>Squad cost</span><b id="spent">£0.0m</b></div>
+    <div><span>Budget</span><b id="budget">£100.0m</b></div>
+    <div><span>Money left</span><b id="left">£100.0m</b></div>
+    <div><span>Most I can spend next</span><b id="maxnext">—</b></div>
+    <div><span>Left in the bank</span><b id="inbank">—</b></div>
+    <div><span>GKP</span><b id="c1">0</b>/2</div>
+    <div><span>DEF</span><b id="c2">0</b>/5</div>
+    <div><span>MID</span><b id="c3">0</b>/5</div>
+    <div><span>FWD</span><b id="c4">0</b>/3</div>
+  </div>
+  <div id="errs" style="margin-top:11px"></div>
+  <div style="margin-top:13px;display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+    <label class="muted" title="Only needed if you are typing in a team you already own in FPL. Leave at 0 when building from scratch — the leftover is banked for you.">Already in my FPL bank £<input id="bank" type="number" step="0.1" value="{{ '%.1f'|format(bank/10) }}" style="width:74px"></label>
+    <label class="muted">Free transfers <input id="ft" type="number" min="0" max="5" value="{{ free_transfers }}" style="width:60px"></label>
+    <label class="muted">Keep back £<input id="reserve" type="number" step="0.1" min="0" max="20"
+      placeholder="auto" style="width:74px"></label>
+    <button class="btn" id="save">Save squad</button>
+    <button class="btn blue" id="auto">Suggest a squad</button>
+    <button class="btn ghost" id="rejig">Re-jig my team</button>
+    <button class="btn ghost" id="clear">Clear</button>
+  </div>
+  <div class="note">Max 3 players per club, 2 GKP / 5 DEF / 5 MID / 3 FWD.
+    <b>Suggest a squad</b> gives a fresh random fifteen every time, and builds
+    around any players you have already picked. <b>Re-jig my team</b> keeps your
+    budget but shuffles several players for a different look.
+    Neither spends every last penny — a little is kept back so you can move next
+    week, and whatever is left over goes into your bank rather than disappearing. Budget source: <b id="bsrc">—</b>; everyone starts on £100.0m in GW1, then
+    budgets diverge, because selling a player returns what you paid plus only
+    <i>half</i> of any rise.</div>
+  <div class="note" id="modenote" style="display:none"></div>
+</div>
+
+<div class="grid two">
+  <div class="panel">
+    <h2>Your squad</h2>
+    <table id="picked"><tr><td class="muted">Nothing selected yet.</td></tr></table>
+    <div class="note" id="legend">
+      <b>Proj. pts</b> is what Professor xG expects that player to score in
+      Gameweek <span id="lgw">1</span> — goals, assists, clean sheets, bonus and
+      defensive points combined — a forecast, not a past score.
+      <b>Last GW</b> is what they actually scored in the most recent gameweek,
+      <b>Season</b> their running total, and <b>Form</b> FPL's own average points
+      per game over roughly the last month.
+      <span id="preseason"></span>
+    </div>
+    <h2 style="margin-top:18px">Clubs <span class="muted" style="font-weight:400">(max 3 each)</span></h2>
+    <div id="clubs" class="muted">None yet.</div>
+  </div>
+  <div class="panel">
+    <h2>All players</h2>
+    <div style="display:flex;gap:8px;margin-bottom:11px;flex-wrap:wrap">
+      <input id="q" placeholder="Search name…" style="flex:1;min-width:130px">
+      <select id="fpos"><option value="0">All positions</option><option value="1">GKP</option>
+        <option value="2">DEF</option><option value="3">MID</option><option value="4">FWD</option></select>
+      <select id="fteam"><option value="">All teams</option></select>
+      <select id="fsort"><option value="xpts">Highest projected points</option>
+        <option value="form">Best form</option>
+        <option value="season">Most points (season)</option>
+        <option value="value">Best value for money</option>
+        <option value="cost_desc">Most expensive first</option>
+        <option value="cost_asc">Cheapest first</option></select>
+    </div>
+    <label class="muted" style="display:block;margin-bottom:9px">
+      <input type="checkbox" id="fonly" style="width:auto"> Only show players I can afford and am allowed to pick</label>
+    <div id="listnote" style="display:none"></div>
+    <div style="max-height:520px;overflow:auto">
+      <table id="all"></table>
+    </div>
+  </div>
+</div>
+
+<script>
+const POS = {1:'GKP',2:'DEF',3:'MID',4:'FWD'};
+let players = [], byId = {}, picked = new Set({{ existing|tojson }});
+/* The rules live on the server (app/squad_rules.py) so there is one
+   implementation and the tests cover it. This asks after every change. */
+let chk = null, pending = 0;
+/* With a full squad every other player is "squad full", so a plain click looks
+   broken. Clicking one instead starts a swap: pick who comes in, then who goes
+   out. `incoming` holds the player waiting to be swapped in. */
+let incoming = null;
+/* Squads already offered, so "show me a different one" genuinely differs.
+   Banning even the best player costs under ~1% of projected points, so there
+   is no single right answer to hand every colleague. */
+let offered = [];
+// Before the opener, FPL still serves last season's totals, so the column is
+// labelled for what it actually contains.
+let seasonLabel = 'Season';
+
+async function load() {
+  const d = await (await fetch('/api/players')).json();
+  players = d.players;
+  seasonLabel = d.season_label || 'Season';
+  for (const p of players) byId[p.id] = p;
+  const teams = [...new Set(players.map(p => p.team))].sort();
+  document.getElementById('fteam').innerHTML =
+    '<option value="">All teams</option>' + teams.map(t => `<option>${t}</option>`).join('');
+  await refresh();
+}
+
+function bankValue() { return parseFloat(document.getElementById('bank').value || 0); }
+
+async function refresh() {
+  const seq = ++pending;
+  const r = await fetch('/api/squad-check', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({player_ids: [...picked], bank: bankValue()})});
+  if (seq !== pending) return;          // a later change already superseded this
+  chk = await r.json();
+  render();
+}
+
+const f = x => '£' + (x/10).toFixed(1) + 'm';
+
+function render() {
+  if (!chk) return;
+  document.getElementById('count').textContent = chk.size;
+  document.getElementById('spent').textContent = f(chk.spend);
+  document.getElementById('left').textContent = f(chk.remaining);
+  document.getElementById('budget').textContent = f(chk.budget);
+  document.getElementById('bsrc').textContent = chk.budget_source;
+  document.getElementById('lgw').textContent = '{{ gw }}';
+  // Say so plainly rather than let three columns of zeros look like a fault.
+  const ps = document.getElementById('preseason');
+  if (ps && seasonLabel === 'Last season')
+    ps.innerHTML = '<b>The season has not started</b>, so Last GW and Form are '
+      + 'zero for everyone. <b>Last season</b> shows last year\'s totals — the '
+      + 'best form guide available before a ball is kicked.';
+  document.getElementById('inbank').textContent =
+    chk.size ? f(chk.remaining) : '—';
+  document.getElementById('maxnext').textContent =
+    chk.size >= 15 ? 'squad full' : (chk.max_next === null ? '—' : f(chk.max_next));
+  for (const k of [1,2,3,4])
+    document.getElementById('c'+k).textContent = chk.counts[k] ?? 0;
+
+  document.getElementById('errs').innerHTML = chk.problems.length
+    ? chk.problems.map(e => `<span class="pill high">${e}</span>`).join(' ')
+    : (chk.complete ? '<span class="pill ok">valid squad — ready to save</span>'
+                    : `<span class="muted">${15 - chk.size} more to pick</span>`);
+
+  const note = document.getElementById('listnote');
+  if (incoming !== null) {
+    const inP = byId[incoming];
+    note.style.display = 'block';
+    note.className = 'note';
+    note.innerHTML = `Swapping in <b>${inP.name}</b> (${POS[inP.pos]}, £${(inP.cost/10).toFixed(1)}m).
+      Now click the ${POS[inP.pos]} in your squad who makes way — the ones you can
+      afford are highlighted. <a href="#" onclick="incoming=null;swapInfo=null;render();return false;">Cancel</a>`;
+  } else if (chk.size >= 15) {
+    note.style.display = 'block';
+    note.className = 'note';
+    note.innerHTML = 'Squad is full. Click any player below to swap them in, then '
+      + 'choose who makes way — or click one of your own 15 to drop them first.';
+  } else {
+    note.style.display = 'none';
+  }
+
+  const sel = [...picked].map(i => byId[i]).filter(Boolean)
+              .sort((a,b) => a.pos - b.pos || b.xpts - a.xpts);
+  // Same columns as the dashboard's XI and bench, so the three tables read
+  // identically and can be compared at a glance.
+  const squadHead = `<tr><th>Pos</th><th>Player</th><th class="num">Price</th>`
+    + `<th class="num">Proj. pts</th><th class="num">Last GW</th>`
+    + `<th class="num">${seasonLabel}</th><th class="num">Form</th>`
+    + `<th class="num">Start chance</th><th></th></tr>`;
+  document.getElementById('picked').innerHTML = (sel.length ? squadHead : '') + (sel.length ? sel.map(p => {
+    const droppable = incoming !== null && canSwap(p.id);
+    const dim = incoming !== null && !droppable;
+    return `
+    <tr style="cursor:pointer;${dim ? 'opacity:.3' : ''}
+        ${droppable ? 'outline:2px solid var(--accent);outline-offset:-2px' : ''}"
+        onclick="toggle(${p.id})">
+        <td><span class="pos ${POS[p.pos]}">${POS[p.pos]}</span></td>
+        <td><b>${p.name}</b> <span class="muted">${p.team}</span>
+          ${droppable ? '<span class="pill ok">tap to swap out</span>' : ''}
+          ${incoming !== null && !droppable
+             ? `<br><span class="muted" style="font-size:12px">${swapBlockedWhy(p.id) || ''}</span>` : ''}</td>
+        <td class="num">£${(p.cost/10).toFixed(1)}m</td>
+        <td class="num">${p.xpts}</td>
+        <td class="num muted">${p.last_gw}</td>
+        <td class="num muted">${p.season}</td>
+        <td class="num muted">${p.form.toFixed(1)}</td>
+        <td class="num muted">${Math.round(p.p_start*100)}%</td>
+        <td><button class="btn ghost" style="padding:2px 8px"
+            onclick="event.stopPropagation();picked.delete(${p.id});incoming=null;refresh()">×</button></td></tr>`;
+  }).join('') + totalsRow(sel) : '<tr><td class="muted">Nothing selected yet — pick 15 players from the list.</td></tr>');
+
+  const clubs = Object.entries(chk.clubs).sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]));
+  document.getElementById('clubs').innerHTML = clubs.length
+    ? clubs.map(([t,n]) => `<span class="pill ${n >= 3 ? 'medium' : 'ok'}"
+        style="margin:2px 4px 2px 0">${t} ${n}/3</span>`).join('')
+    : 'None yet.';
+
+  const q = document.getElementById('q').value.toLowerCase();
+  const fp = +document.getElementById('fpos').value;
+  const ft = document.getElementById('fteam').value;
+  const onlyOk = document.getElementById('fonly').checked;
+  const sort = document.getElementById('fsort').value;
+
+  let list = players.filter(p =>
+    (!q || p.name.toLowerCase().includes(q)) && (!fp || p.pos === fp) && (!ft || p.team === ft));
+  if (onlyOk) list = list.filter(p => picked.has(p.id) || !chk.blocked[p.id]);
+  list.sort((a,b) =>
+      sort === 'cost_desc' ? b.cost - a.cost
+    : sort === 'cost_asc'  ? a.cost - b.cost
+    : sort === 'form'      ? b.form - a.form
+    : sort === 'season'    ? b.season - a.season
+    : sort === 'value'     ? (b.xpts/Math.max(1,b.cost)) - (a.xpts/Math.max(1,a.cost))
+    :                        b.xpts - a.xpts);
+
+  document.getElementById('all').innerHTML =
+    `<tr><th>Pos</th><th>Player &amp; club</th><th class="num">Price</th>`
+    + `<th class="num">Proj. pts</th><th class="num">Last GW</th>`
+    + `<th class="num">${seasonLabel}</th><th class="num">Form</th>`
+    + `<th class="num">Start chance</th></tr>`
+    + list.slice(0, 300).map(p => {
+        const isIn = picked.has(p.id);
+        const raw = isIn ? null : chk.blocked[p.id];
+        // "squad full" is not a dead end — it starts a swap.
+        const why = raw === 'squad full' ? null : raw;
+        const isIncoming = p.id === incoming;
+        return `<tr style="cursor:${(isIn || !why) ? 'pointer' : 'not-allowed'};
+                  ${isIn ? 'opacity:.45' : (why ? 'opacity:.32' : '')}
+                  ${isIncoming ? 'outline:2px solid var(--accent2);outline-offset:-2px' : ''}"
+                  onclick="toggle(${p.id})" title="${why ? 'Cannot pick: ' + why : ''}">
+          <td><span class="pos ${POS[p.pos]}">${POS[p.pos]}</span></td>
+          <td><b>${p.name}</b> <span class="muted">${p.team}</span>
+            ${p.status && p.status !== 'a' ? `<span class="pill high" title="${p.news}">${p.status}</span>` : ''}
+            ${why ? `<span class="muted"> — ${why}</span>` : ''}
+            ${isIncoming ? '<span class="pill ok">swapping in — choose who drops</span>' : ''}</td>
+          <td class="num">£${(p.cost/10).toFixed(1)}m</td>
+          <td class="num">${p.xpts}</td>
+          <td class="num muted">${p.last_gw}</td>
+          <td class="num muted">${p.season}</td>
+          <td class="num muted">${p.form.toFixed(1)}</td>
+          <td class="num muted">${Math.round(p.p_start*100)}%</td>
+        </tr>`;
+      }).join('');
+}
+
+/* Swap legality is decided by the server (app/squad_rules.can_swap) so there is
+   one implementation and the tests cover it. `swapInfo` caches the answer for
+   the player currently being swapped in. */
+let swapInfo = null;
+
+async function loadSwapOptions() {
+  if (incoming === null) { swapInfo = null; return; }
+  const r = await fetch('/api/swap-options', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({player_ids: [...picked], incoming})});
+  swapInfo = r.ok ? await r.json() : null;
+}
+
+function canSwap(outId) {
+  return swapInfo ? swapInfo.allowed.includes(outId) : false;
+}
+function swapBlockedWhy(outId) {
+  return swapInfo && swapInfo.blocked ? swapInfo.blocked[outId] : null;
+}
+
+/* Totals for the squad table. Prices and points add up; form is already an
+   average per player, so summing it would be meaningless — it is averaged and
+   labelled as such. */
+function totalsRow(sel) {
+  if (!sel.length) return '';
+  const sum = f => sel.reduce((a, p) => a + (f(p) || 0), 0);
+  const cost = sum(p => p.cost), xpts = sum(p => p.xpts);
+  const last = sum(p => p.last_gw), season = sum(p => p.season);
+  // Form and start chance are already per-player rates, so they are averaged;
+  // summing fifteen of them would be a number that means nothing.
+  const form = sel.length ? sum(p => p.form) / sel.length : 0;
+  const start = sel.length ? sum(p => p.p_start) / sel.length : 0;
+  return `<tr style="border-top:2px solid var(--line);font-weight:700">
+    <td></td>
+    <td>Totals <span class="muted" style="font-weight:400">(${sel.length} players)</span></td>
+    <td class="num">£${(cost/10).toFixed(1)}m</td>
+    <td class="num">${xpts.toFixed(1)}</td>
+    <td class="num">${last}</td>
+    <td class="num">${season}</td>
+    <td class="num">${form.toFixed(1)}<span class="muted" style="font-weight:400"> avg</span></td>
+    <td class="num">${Math.round(start*100)}%<span class="muted" style="font-weight:400"> avg</span></td>
+    <td></td></tr>`;
+}
+
+function toggle(id) {
+  // Completing a swap: the clicked player is the one making way.
+  if (incoming !== null && picked.has(id)) {
+    if (!canSwap(id)) {
+      flash(`${byId[id].name} can't make way for ${byId[incoming].name}: `
+            + (swapBlockedWhy(id) || 'not a legal swap') + '.');
+      return;
+    }
+    picked.delete(id); picked.add(incoming);
+    incoming = null;
+    refresh();
+    return;
+  }
+  if (picked.has(id)) { picked.delete(id); incoming = null; refresh(); return; }
+
+  const why = chk && chk.blocked[id];
+  if (why === 'squad full') {           // start a swap instead of refusing
+    incoming = (incoming === id) ? null : id;
+    loadSwapOptions().then(render);
+    return;
+  }
+  if (why) { flash(`Cannot pick ${byId[id].name}: ${why}.`); return; }
+  picked.add(id);
+  incoming = null;
+  refresh();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && incoming !== null) { incoming = null; swapInfo = null; render(); }
+});
+
+function flash(msg) {
+  document.getElementById('errs').innerHTML = `<span class="pill high">${msg}</span>`;
+  setTimeout(render, 2200);
+}
+
+for (const id of ['q','fpos','fteam','fsort','fonly'])
+  document.getElementById(id).addEventListener(id === 'q' ? 'input' : 'change', render);
+document.getElementById('bank').addEventListener('input', refresh);
+document.getElementById('clear').onclick = () => {
+  picked = new Set(); incoming = null; swapInfo = null;
+  document.getElementById('modenote').style.display = 'none';
+  refresh();
+};
+
+document.getElementById('save').onclick = async () => {
+  if (picked.size !== 15) { flash(`Pick exactly 15 — you have ${picked.size}.`); return; }
+  if (chk && chk.problems.length) { flash('Fix first: ' + chk.problems.join('; ')); return; }
+  const r = await fetch('/me/squad', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({player_ids:[...picked], bank: bankValue(),
+      free_transfers: parseInt(document.getElementById('ft').value||1), source:'form'})});
+  const d = await r.json();
+  if (d.ok) location.href = d.redirect; else flash('Rejected: ' + d.errors.join('; '));
+};
+
+function reserveValue() {
+  const v = document.getElementById('reserve').value;
+  return v === '' ? null : parseFloat(v);
+}
+
+function showMode(d) {
+  const el = document.getElementById('modenote');
+  if (!d.mode && !d.shape) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.innerHTML = (d.shape ? `Shape: <b>${d.shape}</b>. ` : '')
+    + (d.mode ? `${d.mode}. ` : '')
+    + (d.in_bank !== undefined ? `£${(d.in_bank/10).toFixed(1)}m left in the bank.` : '');
+}
+
+async function suggest(btn) {
+  const label = btn.textContent;
+  btn.textContent = 'Working…'; btn.disabled = true;
+  try {
+    const body = {lock: [...picked]};        // build around anything already chosen
+    const res = reserveValue();
+    if (res !== null) body.reserve = res;
+    const d = await (await fetch('/api/suggest-squad', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)})).json();
+    if (!d.ok) { flash(d.error || 'Could not build a squad.'); return; }
+    picked = new Set(d.squad);
+    incoming = null; swapInfo = null;
+    await refresh();
+    showMode(d);
+  } finally { btn.textContent = label; btn.disabled = false; }
+}
+
+async function rejig(btn) {
+  const label = btn.textContent;
+  if (picked.size !== 15) { flash('Pick or load a full squad of 15 first.'); return; }
+  btn.textContent = 'Re-jigging…'; btn.disabled = true;
+  try {
+    const body = {player_ids: [...picked], changes: 4};
+    const res = reserveValue();
+    if (res !== null) body.reserve = res;
+    const d = await (await fetch('/api/rejig', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)})).json();
+    if (!d.ok) { flash(d.error || 'Could not re-jig.'); return; }
+    picked = new Set(d.squad);
+    incoming = null; swapInfo = null;
+    await refresh();
+    const sign = d.delta >= 0 ? '+' : '';
+    showMode({mode: `Re-jigged ${d.changed} players — projected `
+      + `${d.was} → ${d.projected} pts (${sign}${d.delta})`, in_bank: d.in_bank});
+  } finally { btn.textContent = label; btn.disabled = false; }
+}
+
+document.getElementById('auto').onclick = e => suggest(e.target);
+document.getElementById('rejig').onclick = e => rejig(e.target);
+
+load();
+</script>
+{% endblock %}

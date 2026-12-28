@@ -1,0 +1,26 @@
+# Secrets & environment
+.env
+data/session_secret
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Runtime data — the database holds real password hashes and the append-only
+# price history, so it is backed up by scripts/backup.sh, never committed.
+data/fpl.db
+data/fpl.db-wal
+data/fpl.db-shm
+data/backups/
+data/cache/
+data/archive/
+*.log
+
+# OS
+.DS_Store
+
+# Session logs and end-of-day tarballs
+backups/
+claude_chats/

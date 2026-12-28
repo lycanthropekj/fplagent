@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="panel" style="max-width:560px;margin:40px auto;text-align:center">
+  <h1>Professor xG</h1>
+  <p class="muted" style="margin:8px 0 22px">
+    Your squad, read properly. Transfers, captain and chip timing for Gameweek {{ gw }}.
+    {% if n_users %}<br>{{ n_users }} manager{{ 's' if n_users != 1 }} signed up so far.{% endif %}
+  </p>
+  <a class="btn" href="/register">Create an account</a>
+  <a class="btn ghost" href="/login">Log in</a>
+</div>
+{% endblock %}

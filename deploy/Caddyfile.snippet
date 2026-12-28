@@ -1,0 +1,11 @@
+# Open self-registration is fine on a LAN, not on the internet: a team password sits in front.
+# Replace HASH with the output of: caddy hash-password
+fpl.example.com {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	respond /admin/refresh 403
+	basic_auth {
+		team HASH
+	}
+	reverse_proxy 127.0.0.1:8600
+}

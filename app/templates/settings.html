@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block nav %}<a href="/me">Squad Home</a><a href="/me/recommendations">Recommendations</a><a href="/me/build">Edit squad</a>{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<div class="sub">{{ user.name }}</div>
+
+{% if error %}<div class="pill high" style="display:block;margin:0 0 14px;padding:9px 12px">{{ error }}</div>{% endif %}
+{% if ok %}<div class="pill ok" style="display:block;margin:0 0 14px;padding:9px 12px">{{ ok }}</div>{% endif %}
+
+<div class="grid two">
+  <div class="panel">
+    <h2>FPL manager ID</h2>
+    {% if user.manager_id %}
+      <p>Linked to <b>{{ user.manager_team_name or '—' }}</b>
+        {% if user.manager_name %}<span class="muted">({{ user.manager_name }})</span>{% endif %}<br>
+        <span class="muted">id {{ user.manager_id }}{% if user.last_sync %} · last synced
+        {{ user.last_sync[:10] }} {{ user.last_sync[11:16] }} UTC{% endif %}</span></p>
+      <button class="btn blue" id="syncnow">Sync from FPL now</button>
+      <div id="syncout" class="muted" style="margin-top:9px"></div>
+    {% endif %}
+    <form method="post" action="/me/settings/manager"
+          style="display:flex;gap:9px;margin-top:14px;flex-wrap:wrap">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input name="manager_id" placeholder="e.g. 1234567" value="{{ user.manager_id or '' }}">
+      <button class="btn" type="submit">{{ 'Update' if user.manager_id else 'Link my team' }}</button>
+    </form>
+    <div class="note">Leave it blank and save to unlink. Squads can only be pulled once
+      a gameweek deadline has passed — before the season starts, use the picker
+      or a screenshot.</div>
+  </div>
+
+  {% if user.is_admin %}
+  <div class="panel">
+    <h2>Admin</h2>
+    <div class="note">Someone locked out of their account? Issue them a one-time
+      reset link — they set their own password, you never see it.</div>
+    <a class="btn" href="/me/admin" style="display:inline-block;margin-top:10px">Manage accounts</a>
+  </div>
+  {% endif %}
+
+  <div class="panel">
+    <h2>Change password</h2>
+    <form method="post" action="/me/settings/password"
+          style="display:flex;flex-direction:column;gap:11px;max-width:320px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Current password<br><input name="current" type="password" required
+        autocomplete="current-password" style="width:100%"></label>
+      <label>New password<br><input name="new_password" type="password" required
+        minlength="8" autocomplete="new-password" style="width:100%"></label>
+      <label>Confirm new password<br><input name="new_password2" type="password" required
+        autocomplete="new-password" style="width:100%"></label>
+      <button class="btn" type="submit">Change password</button>
+    </form>
+  </div>
+</div>
+
+<script>
+const b = document.getElementById('syncnow');
+if (b) b.onclick = async () => {
+  const out = document.getElementById('syncout');
+  b.disabled = true; out.textContent = 'Syncing…';
+  try {
+    const r = await fetch('/me/sync', {method:'POST'});
+    const d = await r.json();
+    out.textContent = d.ok
+      ? `${d.team_name || ''} · ${d.history_gws} gameweeks of history · ${d.squad || ''}`
+      : (d.error || 'Could not sync.');
+    if (d.ok && (d.squad||'').startsWith('imported')) setTimeout(()=>location.href='/me', 900);
+  } finally { b.disabled = false; }
+};
+</script>
+{% endblock %}

@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Upload a squad screenshot</h1>
+<div class="sub">{{ user.name }} · screenshot your FPL "Pick Team" or "My Team" page</div>
+
+<div class="panel">
+  {% if not vision_ready %}
+  <div class="pill high" style="display:block;padding:10px 12px;margin-bottom:12px">
+    Screenshot reading is unavailable — this server has no vision API key configured.
+    Use the <a href="/me/build">squad picker</a> instead, or link your manager ID in
+    <a href="/me/settings">Settings</a>.
+  </div>
+  {% endif %}
+  <input type="file" id="file" accept="image/*" {% if not vision_ready %}disabled{% endif %}>
+  <button class="btn" id="go" {% if not vision_ready %}disabled{% endif %}>Read screenshot</button>
+  <div class="note">Reading a screenshot is a guess, so every pick comes back with a
+    confidence score. Anything uncertain is a dropdown you can correct here — a wrong player
+    would quietly corrupt every recommendation after it.</div>
+  <div id="out" style="margin-top:16px"></div>
+</div>
+
+<script>
+const out = document.getElementById('out');
+let picks = [], bank = 0;
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money = c => '£' + (c / 10).toFixed(1) + 'm';
+const POS = {1:'GK', 2:'DEF', 3:'MID', 4:'FWD'};
+
+document.getElementById('go').onclick = async () => {
+  const f = document.getElementById('file').files[0];
+  if (!f) { out.innerHTML = '<p class="muted">Choose an image first.</p>'; return; }
+  out.innerHTML = '<p class="muted">Reading…</p>';
+  const fd = new FormData(); fd.append('file', f);
+  const r = await fetch(location.pathname, {method:'POST', body:fd});
+  if (!r.ok) { out.innerHTML = `<p style="color:var(--bad)">${esc((await r.json()).detail)}</p>`; return; }
+  const d = await r.json();
+  picks = d.picks.map(p => ({...p, chosen: p.player_id}));
+  bank = (d.bank === null || d.bank === undefined) ? 0 : d.bank;
+  render(d);
+};
+
+function render(d) {
+  let h = `<p>Found <b>${picks.length}</b> players`;
+  if (d && d.bank !== null && d.bank !== undefined) h += ` · bank £${esc(d.bank)}m`;
+  h += `.</p><table><tr><th>Read as</th><th>Matched</th><th class="num">Confidence</th></tr>`;
+  picks.forEach((p, i) => {
+    const ok = p.confidence >= 0.9;
+    const tags = [p.is_captain ? '(C)' : '', p.is_vice ? '(V)' : '', p.is_bench ? 'bench' : '']
+      .filter(Boolean).join(' ');
+    let cell;
+    if (!p.candidates.length) {
+      cell = '<span style="color:var(--bad)">no match — cannot be used</span>';
+    } else {
+      // The candidate list was always in the response and always thrown away. Showing it is
+      // what lets a shaky read be fixed here instead of retyping fifteen players elsewhere.
+      cell = `<select data-i="${i}" class="cand">` + p.candidates.map(c =>
+        `<option value="${c.player_id}"${c.player_id === p.chosen ? ' selected' : ''}>` +
+        `${esc(c.name)} · ${esc(c.team)} · ${POS[c.position] || ''} ${money(c.cost)}</option>`
+      ).join('') + '</select>';
+    }
+    h += `<tr><td>${esc(p.raw_name) || '?'} <span class="muted">${tags}</span></td>
+      <td>${cell}</td>
+      <td class="num"><span class="pill ${ok ? 'ok' : 'medium'}">${(p.confidence * 100).toFixed(0)}%</span></td></tr>`;
+  });
+  h += '</table>';
+  h += `<div style="margin-top:12px">
+      <button class="btn" id="rate">Rate my build</button>
+      <button class="btn" id="add">Add to squad</button>
+      <span class="muted" id="why" style="margin-left:10px"></span>
+    </div><div id="verdict" style="margin-top:14px"></div>`;
+  out.innerHTML = h;
+
+  out.querySelectorAll('select.cand').forEach(sel => {
+    sel.onchange = () => { picks[+sel.dataset.i].chosen = parseInt(sel.value); refresh(); };
+  });
+  document.getElementById('rate').onclick = rate;
+  document.getElementById('add').onclick = add;
+  refresh();
+}
+
+function ids() { return picks.map(p => p.chosen).filter(x => x); }
+
+function refresh() {
+  const n = ids().length, dupe = new Set(ids()).size !== n;
+  const bad = n !== 15 || picks.length !== 15 || dupe;
+  for (const id of ['rate', 'add']) document.getElementById(id).disabled = bad;
+  document.getElementById('why').textContent =
+    picks.length !== 15 ? `Read ${picks.length} players, need 15.` :
+    n !== 15 ? `${15 - n} pick(s) matched nothing — fix them above.` :
+    dupe ? 'The same player is selected twice — fix the duplicates above.' : '';
+}
+
+async function rate() {
+  const v = document.getElementById('verdict');
+  v.innerHTML = '<p class="muted">Rating…</p>';
+  const r = await fetch('/api/rate-squad', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({player_ids: ids()})});
+  const d = await r.json();
+  if (!r.ok) { v.innerHTML = `<p style="color:var(--bad)">${esc(d.error || d.detail)}</p>`; return; }
+  const swaps = list => list.map(p => `${esc(p.name)} <span class="muted">${esc(p.team)}</span>`).join(', ');
+  // A negative gap means the optimum was built on less money than this squad costs, which is
+  // not a compliment — it is an unfair comparison. The server now raises the budget to match,
+  // so this should not happen; say something true rather than "you are -9.9 behind it" if it does.
+  const verdict = d.gap > 0 ? `you are <b>${d.gap}</b> behind it`
+    : d.gap < 0 ? `your squad scores <b>${Math.abs(d.gap)}</b> more, which means it costs more than the optimum was allowed to spend`
+    : 'you match it';
+  v.innerHTML = `<div class="panel">
+    <p><b>${d.projected}</b> projected points over the next ${d.horizon} gameweek(s).
+       The best legal squad on your budget (£${(d.budget / 10).toFixed(1)}m) scores
+       <b>${d.best}</b> — ${verdict}.</p>
+    <p class="muted">This fifteen costs £${(d.cost / 10).toFixed(1)}m.</p>
+    <p class="muted">${d.shared} of your 15 are in that squad; ${d.changes} change(s) would close the gap.</p>
+    ${d.out && d.out.length ? `<p><b>Out:</b> ${swaps(d.out)}</p>` : ''}
+    ${d.in && d.in.length ? `<p><b>In:</b> ${swaps(d.in)}</p>` : ''}
+    <div class="note">Rated over ${d.horizon} gameweeks because that is the horizon this model
+      was validated on — it is beaten by simple form over a single week.</div>
+  </div>`;
+}
+
+async function add() {
+  const v = document.getElementById('verdict');
+  // save_squad numbers slots in the order given. Nothing downstream treats slot <= 11 as the
+  // XI (pick_xi recomputes it), but storing starters first keeps the row readable.
+  const ordered = [...picks].sort((a, b) => (a.is_bench ? 1 : 0) - (b.is_bench ? 1 : 0));
+  const cap = picks.find(p => p.is_captain), vice = picks.find(p => p.is_vice);
+  const r = await fetch('/me/squad', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({player_ids: ordered.map(p => p.chosen), bank: bank,
+      source: 'screenshot', captain_id: cap ? cap.chosen : null,
+      vice_id: vice ? vice.chosen : null})});
+  const d = await r.json();
+  if (d.ok) { location.href = d.redirect; return; }
+  v.innerHTML = `<p style="color:var(--bad)">Rejected: ${esc((d.errors || [d.detail]).join('; '))}</p>`;
+}
+</script>
+{% endblock %}

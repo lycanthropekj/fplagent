@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Admin · Professor xG{% endblock %}
+{% block content %}
+<h1>Accounts</h1>
+<div class="sub">Anyone on the office network can register their own account. This page
+  exists for one thing: getting someone back in when they have forgotten their password.</div>
+
+{% if error %}<div class="pill high" style="display:block;margin:14px 0;padding:10px 12px">{{ error }}</div>{% endif %}
+
+{% if link %}
+<div class="panel" style="border-color:var(--accent)">
+  <h2>Reset link for {{ link_for }}</h2>
+  <div class="note">Send this to them. It works <b>once</b> and expires in
+    {{ ttl }} minutes, after which you can issue another. They choose their own
+    password — you will not see it, and neither will anyone else.</div>
+  <input readonly value="{{ link }}" id="resetlink"
+         style="width:100%;margin-top:10px;font-family:ui-monospace,monospace;font-size:13px">
+  <button class="btn" style="margin-top:9px" onclick="
+    document.getElementById('resetlink').select();
+    document.execCommand('copy');
+    this.textContent='Copied';">Copy link</button>
+  <div class="note" style="margin-top:10px">The office network has no HTTPS, so treat this
+    link like a password in transit — send it directly, not to a channel.</div>
+</div>
+{% endif %}
+
+<div class="panel">
+  <table>
+    <tr><th>Account</th><th>FPL team</th><th>Joined</th><th></th></tr>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.name }}{% if u.is_admin %} <span class="pill ok">admin</span>{% endif %}</td>
+      <td>{{ u.manager_team_name or ('—' if not u.manager_id else u.manager_id) }}</td>
+      <td class="muted">{{ u.created_at[:10] }}</td>
+      <td class="num">
+        <form method="post" action="/me/admin/reset-link" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="user_id" value="{{ u.id }}">
+          <button class="btn" type="submit">Reset link</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <div class="note">Issuing a link does not change anything on its own. Their current
+    password keeps working until they actually use it.</div>
+</div>
+{% endblock %}

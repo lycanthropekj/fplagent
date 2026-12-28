@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Set a password · Professor xG{% endblock %}
+{% block content %}
+<div class="panel" style="max-width:420px;margin:40px auto">
+  {% if not account %}
+    <h1>Link expired</h1>
+    <div class="pill high" style="display:block;margin:12px 0;padding:9px 12px">{{ error }}</div>
+    <p class="muted">Reset links work once and last a short while. Ask for a fresh one.</p>
+    <p class="muted"><a href="/login">Back to the login page</a></p>
+  {% else %}
+    <h1>Set a new password</h1>
+    <div class="sub">for <b>{{ account }}</b></div>
+    {% if error %}<div class="pill high" style="display:block;margin:12px 0;padding:9px 12px">{{ error }}</div>{% endif %}
+    <form method="post" action="/reset/{{ token }}"
+          style="display:flex;flex-direction:column;gap:12px;margin-top:14px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>New password<br><input name="new_password" type="password" required
+        minlength="8" autocomplete="new-password" autofocus style="width:100%"></label>
+      <label>Confirm<br><input name="new_password2" type="password" required
+        minlength="8" autocomplete="new-password" style="width:100%"></label>
+      <button class="btn" type="submit">Set password</button>
+    </form>
+    <div class="note" style="margin-top:14px">At least 8 characters. Nobody else sees what
+      you type here — it is stored hashed, and this link stops working once you are done.</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<script>
+// Attach the CSRF token to every state-changing request this app makes, rather
+// than to each fetch() call by hand. Per-call means the next one added forgets,
+// and the failure lands as a 403 in someone's face mid-transfer.
+//
+// This has to run in <head>: the page scripts live inside the content block and
+// several of them fetch on load, so a patch at the end of <body> would be
+// installed too late to help them.
+//
+// Same-origin, non-GET only — nothing is attached to a request leaving here.
+(function () {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  const token = meta && meta.content;
+  if (!token) return;
+  const real = window.fetch;
+  window.fetch = function (input, init) {
+    init = init || {};
+    const method = (init.method || (input && input.method) || 'GET').toUpperCase();
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const sameOrigin = !/^https?:\/\//i.test(url) || url.startsWith(location.origin);
+    if (method !== 'GET' && method !== 'HEAD' && sameOrigin) {
+      const headers = new Headers(init.headers || (input && input.headers) || {});
+      if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+      init = Object.assign({}, init, {headers: headers});
+    }
+    return real.call(this, input, init);
+  };
+})();
+</script>
+<title>{% block title %}Professor xG{% endblock %}</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --ink: #e6e9ef; --muted: #939bab; --accent: #37d67a; --accent2: #4aa8ff;
+    --warn: #ffb020; --bad: #ff5d5d; --radius: 10px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f5f6f8; --panel:#fff; --panel2:#eef0f4; --line:#dfe3ea;
+            --ink:#1a1d24; --muted:#5d6675; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system,
+         BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  a { color: var(--accent2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  header { border-bottom:1px solid var(--line); background:var(--panel);
+           padding:14px 22px; display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+  header .brand { font-weight:700; letter-spacing:-.02em; font-size:17px; }
+  header .brand span { color: var(--accent); }
+  header .gw { margin-left:auto; color:var(--muted); font-size:13px; }
+  main { max-width:1180px; margin:0 auto; padding:22px; }
+  h1 { font-size:22px; margin:0 0 4px; letter-spacing:-.02em; }
+  h2 { font-size:16px; margin:0 0 12px; letter-spacing:-.01em; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  .panel { background:var(--panel); border:1px solid var(--line);
+           border-radius:var(--radius); padding:18px; margin-bottom:18px; }
+  .grid { display:grid; gap:18px; }
+  .grid.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 860px) { .grid.two { grid-template-columns: 1fr; } }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th { text-align:left; color:var(--muted); font-weight:600; font-size:12px;
+       text-transform:uppercase; letter-spacing:.04em; padding:6px 8px;
+       border-bottom:1px solid var(--line); }
+  td { padding:7px 8px; border-bottom:1px solid var(--line); }
+  tr:last-child td { border-bottom:none; }
+  .num { text-align:right; font-variant-numeric: tabular-nums; }
+  .pos { display:inline-block; min-width:34px; padding:1px 6px; border-radius:5px;
+         font-size:11px; font-weight:700; text-align:center; }
+  .pos.GKP { background:#3d3020; color:#ffca7a; }
+  .pos.DEF { background:#1e3352; color:#8cc2ff; }
+  .pos.MID { background:#1d3d2c; color:#7ee2a8; }
+  .pos.FWD { background:#412432; color:#ff9ec0; }
+  .btn { display:inline-block; background:var(--accent); color:#08210f; border:none;
+         padding:9px 15px; border-radius:8px; font-weight:600; font-size:14px;
+         cursor:pointer; }
+  .btn:hover { filter:brightness(1.08); text-decoration:none; }
+  .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  .btn.blue { background:var(--accent2); color:#04203f; }
+  input, select { background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+                  padding:8px 10px; border-radius:8px; font-size:14px; font-family:inherit; }
+  input:focus, select:focus { outline:2px solid var(--accent2); outline-offset:-1px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px;
+          font-weight:600; }
+  .pill.high { background:#3d1c1c; color:#ff9d9d; }
+  .pill.medium { background:#3d3320; color:#ffd08a; }
+  .pill.ok { background:#1d3d2c; color:#7ee2a8; }
+  .muted { color: var(--muted); }
+  .big { font-size:30px; font-weight:700; letter-spacing:-.03em; }
+  .kv { display:flex; gap:26px; flex-wrap:wrap; }
+  .kv div span { display:block; color:var(--muted); font-size:12px;
+                 text-transform:uppercase; letter-spacing:.04em; }
+  .kv div b { font-size:19px; font-weight:700; }
+  .empty { text-align:center; padding:36px; color:var(--muted); }
+  .note { background:var(--panel2); border-left:3px solid var(--accent2);
+          padding:9px 13px; border-radius:0 8px 8px 0; font-size:13px;
+          color:var(--muted); margin-top:9px; }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header>
+  <div class="brand"><a href="/" style="color:inherit">Professor <span>xG</span></a></div>
+  {% block nav %}{% endblock %}
+  {% if user %}
+  <a href="/me/settings">Settings</a>
+  <form method="post" action="/logout" style="display:inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" style="background:none;border:none;color:var(--accent2);
+      cursor:pointer;font:inherit;padding:0">Log out ({{ user.name }})</button>
+  </form>
+  {% endif %}
+  <div class="gw">{% if gw %}Next deadline: GW{{ gw }}{% if deadline %} ·
+    {{ deadline[:10] }} {{ deadline[11:16] }} UTC{% endif %}{% endif %}</div>
+</header>
+<main>
+{% if expired %}
+{# Shown after a form was rejected for a stale token — which happens to anyone
+   who had a page open across a restart. The page below it is freshly rendered
+   and carries a new token, so submitting again just works. #}
+<div class="pill high" style="display:block;padding:11px 14px;margin-bottom:16px">
+  That page had been open a while and the form expired, so nothing was submitted.
+  Everything you typed will need entering again — sorry. It should work now.
+</div>
+{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

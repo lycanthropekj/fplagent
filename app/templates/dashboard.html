@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block nav %}<a href="/me/recommendations">Recommendations</a>
+<a href="/me/build">Edit squad</a>
+<a href="/me/upload">Upload screenshot</a>{% endblock %}
+{% block content %}
+
+<h1>{{ user.manager_team_name or user.name }}</h1>
+<div class="sub">Squad Home · Gameweek {{ gw }}
+  {% if squad_source == 'manager_id' %}· squad pulled automatically from FPL
+  {% elif squad_source %}· squad entered by {{ squad_source }}{% endif %}
+  {% if budget_source and budget_source != 'gw1 starting budget' %}
+  · budget from {{ budget_source }}{% endif %}</div>
+
+{% if season %}
+{% set last = season[-1] %}
+<div class="panel">
+  <div class="kv">
+    <div><span>Total points</span><b>{{ last.total_points }}</b></div>
+    <div><span>Overall rank</span><b>{{ "{:,}".format(last.overall_rank) if last.overall_rank else "—" }}</b></div>
+    <div><span>GW{{ last.gw }} score</span><b>{{ last.points }} pts</b></div>
+    <div><span>Team value</span><b>£{{ "%.1f"|format((last.team_value or 0)/10) }}m</b></div>
+    <div><span>In the bank</span><b>£{{ "%.1f"|format((last.bank or 0)/10) }}m</b></div>
+    <div><span>Gameweeks played</span><b>{{ season|length }}</b></div>
+  </div>
+</div>
+{% endif %}
+
+{% if not user.manager_id %}
+<div class="note" style="margin-bottom:18px">
+  Add your <a href="/me/settings">FPL manager ID</a> and the agent will pull your squad
+  and season stats by itself each week — no manual entry.
+</div>
+{% endif %}
+
+{% if not has_squad %}
+<div class="panel">
+  <div class="empty">
+    <p>No squad saved yet.</p>
+    <a class="btn" href="/me/build">Pick your 15</a>
+    <a class="btn ghost" href="/me/upload">Upload a screenshot</a>
+  </div>
+</div>
+{% else %}
+
+<div class="panel">
+  <div class="kv">
+    <div><span>Projected this week</span><b>{{ rec.xpts }} pts</b></div>
+    <div><span>Formation</span><b>{{ rec.formation }}</b></div>
+    <div><span>Captain (doubles)</span><b>{{ rec.captain.name }}</b></div>
+    <div><span>Vice-captain</span><b>{{ rec.vice.name if rec.vice else "—" }}</b></div>
+    <div><span>Squad value</span><b>£{{ "%.1f"|format(rec.squad_value/10) }}m</b></div>
+    <div><span>Budget</span><b>£{{ "%.1f"|format(budget/10) }}m</b></div>
+    <div><span>In the bank</span><b>£{{ "%.1f"|format(bank/10) }}m</b></div>
+  </div>
+</div>
+
+<div class="grid two">
+  <div class="panel">
+    <h2>Starting XI</h2>
+    <table>
+      <tr><th>Pos</th><th>Player</th><th>Club</th><th class="num">Price</th>
+          <th class="num">Proj. pts</th><th class="num">Last GW</th>
+          <th class="num">{{ season_label }}</th><th class="num">Form</th>
+          <th class="num">Start chance</th></tr>
+      {% for p in rec.xi %}
+      <tr>
+        <td><span class="pos {{ p.pos_name }}">{{ p.pos_name }}</span></td>
+        <td><b>{{ p.name }}</b>{% if p.id == rec.captain.id %}
+            <span class="pill ok">C</span>{% elif rec.vice and p.id == rec.vice.id %}
+            <span class="pill medium">V</span>{% endif %}</td>
+        <td class="muted">{{ p.team }}</td>
+        <td class="num">£{{ "%.1f"|format(p.price) }}m</td>
+        <td class="num"><b>{{ p.xpts }}</b></td>
+        <td class="num muted">{{ p.last_gw }}</td>
+        <td class="num muted">{{ p.season }}</td>
+        <td class="num muted">{{ "%.1f"|format(p.form) }}</td>
+        <td class="num muted">{{ (p.p_start*100)|round|int }}%</td>
+      </tr>
+      {% endfor %}
+      <tr style="border-top:2px solid var(--line);font-weight:700">
+        <td></td><td>Totals <span class="muted" style="font-weight:400">(XI)</span></td><td></td>
+        <td class="num">£{{ "%.1f"|format(rec.xi|sum(attribute='price')) }}m</td>
+        <td class="num">{{ "%.1f"|format(rec.xi|sum(attribute='xpts')) }}</td>
+        <td class="num">{{ rec.xi|sum(attribute='last_gw') }}</td>
+        <td class="num">{{ rec.xi|sum(attribute='season') }}</td>
+        <td class="num">{{ "%.1f"|format(rec.xi|sum(attribute='form') / (rec.xi|length or 1)) }}<span class="muted" style="font-weight:400"> avg</span></td>
+        <td class="num">{{ ((rec.xi|sum(attribute='p_start') / (rec.xi|length or 1))*100)|round|int }}%<span class="muted" style="font-weight:400"> avg</span></td>
+      </tr>
+    </table>
+    <h2 style="margin-top:18px">Bench <span class="muted" style="font-weight:400">(in the order they come on)</span></h2>
+    <table>
+      <tr><th>Pos</th><th>Player</th><th>Club</th><th class="num">Price</th>
+          <th class="num">Proj. pts</th><th class="num">Last GW</th>
+          <th class="num">{{ season_label }}</th><th class="num">Form</th>
+          <th class="num">Start chance</th></tr>
+      {% for p in rec.bench %}
+      <tr>
+        <td><span class="pos {{ p.pos_name }}">{{ p.pos_name }}</span></td>
+        <td>{{ p.name }}</td><td class="muted">{{ p.team }}</td>
+        <td class="num">£{{ "%.1f"|format(p.price) }}m</td>
+        <td class="num muted">{{ p.xpts }}</td>
+        <td class="num muted">{{ p.last_gw }}</td>
+        <td class="num muted">{{ p.season }}</td>
+        <td class="num muted">{{ "%.1f"|format(p.form) }}</td>
+        <td class="num muted">{{ (p.p_start*100)|round|int }}%</td>
+      </tr>
+      {% endfor %}
+      <tr style="border-top:2px solid var(--line);font-weight:700">
+        <td></td><td>Totals <span class="muted" style="font-weight:400">(bench)</span></td><td></td>
+        <td class="num">£{{ "%.1f"|format(rec.bench|sum(attribute='price')) }}m</td>
+        <td class="num">{{ "%.1f"|format(rec.bench|sum(attribute='xpts')) }}</td>
+        <td class="num">{{ rec.bench|sum(attribute='last_gw') }}</td>
+        <td class="num">{{ rec.bench|sum(attribute='season') }}</td>
+        <td class="num">{{ "%.1f"|format(rec.bench|sum(attribute='form') / (rec.bench|length or 1)) }}<span class="muted" style="font-weight:400"> avg</span></td>
+        <td class="num">{{ ((rec.bench|sum(attribute='p_start') / (rec.bench|length or 1))*100)|round|int }}%<span class="muted" style="font-weight:400"> avg</span></td>
+      </tr>
+    </table>
+    <div class="note"><b>Proj. pts</b> is what Professor xG expects each player to
+      score in Gameweek {{ gw }} — goals, assists, clean sheets, bonus and defensive
+      points combined, and <b>Start chance</b> how likely they are to start —
+      both forecasts. <b>Last GW</b>, <b>Season</b> and <b>Form</b> are what
+      actually happened: the most recent gameweek's score, the running season
+      total, and FPL's own average points per game over about a month.
+      {% if not season_started %}<br><b>The season has not started</b>, so
+      <b>Last GW</b> and <b>Form</b> are zero for everyone, and the
+      <b>Last season</b> column shows last year's totals — which is genuinely
+      the best form guide available right now.{% endif %}</div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h2>Transfer</h2>
+      {% if rec.transfers.error %}
+        <p class="muted">Could not solve: {{ rec.transfers.error }}</p>
+      {% elif rec.transfers.worth_it %}
+        <table>
+          <tr><th>Sell</th><th>Buy</th></tr>
+          {% for i in range(rec.transfers.out|length) %}
+          <tr>
+            <td style="color:var(--bad)">{{ rec.transfers.out[i].name }}
+              <span class="muted">{{ rec.transfers.out[i].team }}
+              £{{ "%.1f"|format(rec.transfers.out[i].price) }}</span></td>
+            <td style="color:var(--accent)">{{ rec.transfers['in'][i].name }}
+              <span class="muted">{{ rec.transfers['in'][i].team }}
+              £{{ "%.1f"|format(rec.transfers['in'][i].price) }}</span></td>
+          </tr>
+          {% endfor %}
+        </table>
+        <p style="margin:12px 0 0">Worth <b>+{{ rec.transfers.gain }} pts</b> over the next
+          few gameweeks{% if rec.transfers.hits %}, after a
+          <b style="color:var(--bad)">-{{ rec.transfers.hits * 4 }}</b> hit{% endif %}.</p>
+      {% else %}
+        <p><b>Hold.</b> No transfer clears the bar this week
+          {% if rec.transfers.gain %}(best available gains only
+          {{ rec.transfers.gain }} pts){% endif %}.</p>
+        <div class="note">Rolling a free transfer is usually better than spending it on a
+          marginal upgrade — banking it buys you two next week.</div>
+      {% endif %}
+    </div>
+
+    <div class="panel">
+      <h2>Risks to check</h2>
+      {% if rec.risks %}
+      <table>
+        <tr><th>How serious</th><th>Player &amp; problem</th><th>What to do</th></tr>
+        {% for r in rec.risks %}
+        <tr>
+          <td><span class="pill {{ r.level }}">{{ "Act on this" if r.level == "high" else "Worth a check" }}</span></td>
+          <td><b>{{ r.player }}</b><br><span class="muted">{{ r.issue }}</span></td>
+          <td class="muted">{{ r.action }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% else %}<p class="muted">Nothing flagged — no injuries, blanks or rotation risks.</p>{% endif %}
+      <div class="note">The model reads minutes and fixtures, not press conferences.
+        Check team news before the deadline.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Prices</h2>
+      <div id="freshness" class="muted" style="font-size:13px">checking…</div>
+      <div class="note">Everyone starts Gameweek 1 with £100.0m. After that prices
+        rise and fall, so squad values — and budgets — drift apart. Selling returns
+        what you paid plus half of any rise, so holding a player who goes up is
+        worth real money. Prices here refresh automatically every few minutes.</div>
+      <button class="btn ghost" id="pricenow" style="margin-top:9px">Check prices now</button>
+
+      <h2 style="margin-top:18px">Chips</h2>
+      <table>
+        <tr><th>Chip</th><th>Play it</th><th>Why</th></tr>
+        {% for c in rec.chips %}
+        <tr>
+          <td><b>{{ c.chip }}</b></td>
+          <td><span class="pill {{ 'ok' if c.when != 'hold' else 'medium' }}">{{ c.when }}</span></td>
+          <td class="muted">{{ c.detail }}{% if c.note %}<br><i>{{ c.note }}</i>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<script>
+async function freshness() {
+  const el = document.getElementById('freshness');
+  if (!el) return;
+  const d = await (await fetch('/api/freshness')).json();
+  const t = d.prices_updated_at ? d.prices_updated_at.replace('T',' ').slice(0,16) + ' UTC' : 'unknown';
+  el.textContent = `Last checked ${t} · every ${Math.round(d.interval_seconds/60)} min`
+    + (d.last_error ? ` · last attempt failed: ${d.last_error}` : '');
+}
+const pn = document.getElementById('pricenow');
+if (pn) pn.onclick = async () => {
+  pn.disabled = true; pn.textContent = 'Checking…';
+  try {
+    const d = await (await fetch('/api/refresh-now', {method:'POST'})).json();
+    const n = (d.changes || []).length;
+    document.getElementById('freshness').textContent = d.ok
+      ? (n ? `${n} price change(s) just applied — reload to see them.` : 'No price changes since the last check.')
+      : `Could not reach FPL: ${d.error}`;
+  } finally { pn.disabled = false; pn.textContent = 'Check prices now'; }
+};
+freshness();
+</script>
+{% endblock %}

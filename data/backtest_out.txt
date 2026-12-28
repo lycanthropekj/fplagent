@@ -1,0 +1,56 @@
+backtesting 2025-26 (29,747 player-gameweeks), walk-forward
+
+  scoring the multi-gameweek horizon the optimiser actually uses...
+
+==================================================================
+HEADLINE — 6-gameweek totals, likely starters (n=890)
+==================================================================
+The optimiser maximises points over a rolling horizon, so this is the
+number that decides whether it makes good transfers.
+
+  model                  rank corr 0.349   RMSE 9.85 on a 17-pt mean
+  last-3-GW form         rank corr 0.236
+  points-per-90 to date  rank corr 0.155
+  top-20 precision: model 0.200  form 0.050
+
+  model beats form by +0.113
+
+------------------------------------------------------------------
+SINGLE-GAMEWEEK DETAIL — 33 gameweeks (GW6-38), 25,650 player-gameweeks
+------------------------------------------------------------------
+Read these with care. 63% of rows are players who
+scored nothing, so most of the 'all players' correlation below is just
+separating players from non-players, not ranking the ones who played.
+And a starter's score predicts their NEXT score at only rank corr 0.027 (n=5,837) —
+so single-gameweek points are near-irreducible noise and no model,
+however good, can post a high number on this metric.
+
+RANK CORRELATION (Spearman) — does it order players correctly?
+                          all players  likely starters
+  model                         0.679            0.253
+  points-per-90 to date         0.469            0.106
+  last-3-GW form                0.735            0.317
+  price                         0.401            0.135
+
+ERROR (lower is better)
+  model  RMSE 2.024   MAE 1.007
+
+TOP-20 PRECISION — of its top 20, how many really were?
+  model 0.133   ppg 0.003   price 0.129
+
+VERSUS FPL'S OWN xP
+  on the 3 gameweeks where the archive carries xP:
+    model  ρ=0.697  RMSE=2.056  top-20=0.167
+    FPL xP ρ=0.811  RMSE=1.552  top-20=0.417
+
+CALIBRATION — are players projected at N actually scoring N?
+  projected    0.0-1.8  n=18,714  predicted  0.36  actual  0.50  bias +0.14
+  projected    1.8-3.5  n= 5,771  predicted  2.57  actual  2.70  bias +0.14
+  projected    3.5-5.3  n= 1,087  predicted  3.93  actual  3.87  bias -0.06
+  projected    5.3-7.0  n=    62  predicted  6.06  actual  6.56  bias +0.50
+
+SINGLE-GAMEWEEK VERDICT (secondary — see the caveat above)
+  all players     : WORSE than form by -0.057 — the model is not earning its complexity
+  likely starters : WORSE than form by -0.063 — the model is not earning its complexity
+
+full result -> data/backtest_2025-26.json
